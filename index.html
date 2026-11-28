@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitaplığım</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="theme-color" content="#5e3b22">
+<script src="html5-qrcode.min.js"></script>
+<style>
+:root{--bg:#f3ede3;--fg:#2b2118;--card:#fffaf2;--wood:#8a5a36;--wood2:#5e3b22;--back:#d9c7ab;--accent:#8c2f23}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1612;--fg:#efe6d8;--card:#27201a;--wood:#6e4529;--wood2:#432a18;--back:#2f251c;--accent:#e0806c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:20px 16px 60px}
+h1{font-family:Georgia,serif;margin:0 0 12px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid #8886;border-radius:8px;padding:8px 10px}
+button{cursor:pointer}
+.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+#search{flex:1;min-width:160px}
+#status{min-height:1.5em;font-size:14px;opacity:.8}
+#case{background:var(--wood2);padding:12px;border-radius:12px}
+.shelf{background:var(--back);border-bottom:14px solid var(--wood);display:flex;align-items:flex-end;gap:14px;padding:18px 12px 0;min-height:210px;overflow-x:auto;margin-bottom:10px;box-shadow:inset 0 10px 18px #0004}
+.shelf:last-child{margin-bottom:0}
+.book{flex:0 0 104px;height:156px;padding:0;border:0;border-radius:2px 6px 6px 2px;overflow:hidden;position:relative;color:#fff;box-shadow:6px 4px 10px #0007;transition:transform .2s}
+.book:hover,.book:focus-visible{transform:translateY(-10px) rotate(-1deg)}
+.book::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0006,#fff4 6%,#0003 10%,#0000 16%)}
+.book img{width:100%;height:100%;object-fit:cover;display:block}
+.book span{display:flex;flex-direction:column;justify-content:space-between;height:100%;padding:14px 9px 12px 15px;text-align:center;overflow-wrap:anywhere}
+.book b{font:700 14px/1.25 Georgia,serif;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
+.book small{font-size:11px;opacity:.85}
+#preview{width:90px;height:135px;object-fit:cover;border-radius:4px;margin-bottom:8px}
+[hidden]{display:none!important}
+.empty{margin:auto;align-self:center;opacity:.7;text-align:center}
+dialog{background:var(--card);color:var(--fg);border:0;border-radius:14px;width:min(520px,94vw);padding:20px;box-shadow:0 20px 60px #0008}
+dialog::backdrop{background:#0008}
+label{display:block;font-size:14px;margin-bottom:10px}
+label>*{display:block;width:100%;margin-top:3px}
+.actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#del{margin-right:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>📚 Kitaplığım</h1>
+<div class="bar">
+<input id="search" type="search" placeholder="Kitap, yazar veya notlarda ara" aria-label="Ara">
+<select id="filter" aria-label="Durum filtresi"><option value="">Tümü</option><option>Okudum</option><option>Okuyorum</option><option>Okuyacağım</option></select>
+<button class="primary" id="add" disabled>+ Kitap ekle</button>
+<button class="primary" id="scan" disabled>📷 Barkod okut</button>
+<button id="backup">Yedek al</button>
+<label>Yedekten yükle<input type="file" id="restore" accept=".json"></label>
+</div>
+<div id="status" role="status">Yükleniyor…</div>
+<div id="case"></div>
+</main>
+<dialog id="scanner">
+<div id="reader"></div>
+<p id="scanmsg" role="status"></p>
+<label>ISBN'i elle yaz<input id="isbn" inputmode="numeric" maxlength="17"></label>
+<div class="actions"><button type="button" id="scanclose">Kapat</button><button type="button" class="primary" id="find">Bul</button></div>
+</dialog>
+<dialog id="dlg">
+<form id="form">
+<label>Kitap adı<input name="title" required maxlength="200"></label>
+<label>Yazar<input name="author" maxlength="200"></label>
+<label>Kapak resmi<input type="file" id="file" accept="image/*"></label>
+<img id="preview" alt="Kapak önizlemesi" hidden>
+<button type="button" id="nocover" hidden>Kapağı kaldır</button>
+<label>Durum<select name="state"><option>Okudum</option><option>Okuyorum</option><option>Okuyacağım</option></select></label>
+<label>Puan<select name="rating"><option value="0">Puansız</option><option value="1">★</option><option value="2">★★</option><option value="3">★★★</option><option value="4">★★★★</option><option value="5">★★★★★</option></select></label>
+<label>Notlarım<textarea name="notes" rows="7" maxlength="20000" placeholder="Aklında kalanlar, alıntılar, düşüncelerin…"></textarea></label>
+<p id="err" role="alert"></p>
+<div class="actions"><button type="button" id="del">Sil</button><button type="button" id="cancel">Vazgeç</button><button class="primary" id="save">Kaydet</button></div>
+</form>
+</dialog>
+<script>
+const $=s=>document.querySelector(s);
+const colors=['#8c2f23','#1f4e5f','#3d5a2a','#6b3a6e','#a0621b','#2c3e70','#7a2e4a','#44484f'];
+let books=[],col=null,editing=null,armed=false,cover="";
+const form=$('#form'),dlg=$('#dlg');
+const hash=s=>[...s].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7);
+
+function render(){
+  const q=$('#search').value.toLocaleLowerCase('tr'),f=$('#filter').value;
+  const list=books.filter(b=>(!f||b.state===f)&&[b.title,b.author,b.notes].join(' ').toLocaleLowerCase('tr').includes(q));
+  const box=$('#case');box.textContent='';
+  const per=Math.max(2,Math.floor((box.clientWidth-34)/118));
+  const rows=Math.max(3,Math.ceil(list.length/per));
+  for(let r=0;r<rows;r++){
+    const shelf=document.createElement('div');shelf.className='shelf';
+    list.slice(r*per,(r+1)*per).forEach(b=>{
+      const el=document.createElement('button'),h=hash(b.title);
+      el.className='book';el.style.background=colors[h%colors.length];
+      el.title=b.title+(b.author?' — '+b.author:'');el.setAttribute('aria-label',el.title);
+      if(/^(data:image\/|https:)/.test(b.cover||'')){
+        const i=document.createElement('img');i.src=b.cover;i.alt='';el.append(i);
+      }else{
+        const c=document.createElement('span'),t=document.createElement('b'),w=document.createElement('small');
+        t.textContent=b.title;w.textContent=b.author||'';c.append(t,w);el.append(c);
+      }
+      el.onclick=()=>open(b);shelf.append(el);
+    });
+    if(r===0&&!list.length){
+      const p=document.createElement('p');p.className='empty';
+      p.textContent=books.length?'Aramana uyan kitap yok.':'Raf boş. İlk kitabını ekle.';shelf.append(p);
+    }
+    box.append(shelf);
+  }
+}
+function open(b){
+  editing=b;armed=false;form.reset();$('#err').textContent='';
+  if(b)for(const k of ['title','author','state','rating','notes'])form.elements[k].value=b[k]??'';
+  setCover(b?.cover||'');
+  $('#del').hidden=!b;$('#del').textContent='Sil';dlg.showModal();
+}
+async function write(fn){
+  $('#save').disabled=$('#del').disabled=true;
+  try{await fn();dlg.close();}
+  catch(e){$('#err').textContent='Kaydedilemedi, tekrar dene. ('+(e.code||e.message)+')';}
+  finally{$('#save').disabled=$('#del').disabled=false;}
+}
+form.onsubmit=e=>{
+  e.preventDefault();
+  const d=Object.fromEntries(new FormData(form));
+  d.title=d.title.trim();if(!d.title)return;
+  d.rating=+d.rating;d.cover=cover;d.created=editing?.created??Date.now();
+  const id=editing?.id;
+  write(()=>(id?col.doc(id):col.doc()).set(d));
+};
+$('#del').onclick=()=>{
+  if(!armed){armed=true;$('#del').textContent='Emin misin? Tekrar bas';return;}
+  write(()=>col.doc(editing.id).delete());
+};
+function setCover(v){
+  cover=v;$('#preview').src=v;$('#preview').hidden=$('#nocover').hidden=!v;
+}
+$('#nocover').onclick=()=>{setCover('');$('#file').value='';};
+$('#file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('#save').disabled=true;$('#err').textContent='';
+  try{
+    const img=await createImageBitmap(f),c=document.createElement('canvas');
+    c.width=300;c.height=450;
+    const k=Math.max(300/img.width,450/img.height),w=img.width*k,h=img.height*k;
+    c.getContext('2d').drawImage(img,(300-w)/2,(450-h)/2,w,h);
+    setCover(c.toDataURL('image/jpeg',.8));
+  }catch{$('#err').textContent='Bu resim açılamadı. JPG veya PNG dene.';}
+  $('#save').disabled=false;
+};
+$('#add').onclick=()=>open(null);
+$('#cancel').onclick=()=>dlg.close();
+$('#search').oninput=$('#filter').onchange=render;
+addEventListener('resize',render);
+
+// Telefonda kalıcı kayıt (IndexedDB)
+const idb=new Promise((ok,no)=>{
+  const r=indexedDB.open('kitapligim',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('books',{keyPath:'id'});
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);
+});
+async function tx(mode,fn){
+  const t=(await idb).transaction('books',mode),r=fn(t.objectStore('books'));
+  return new Promise((ok,no)=>{t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error);});
+}
+async function load(){
+  books=(await tx('readonly',o=>o.getAll())).sort((a,b)=>a.created-b.created);
+  $('#status').textContent=books.length+' kitap';render();
+}
+col={doc:(id=Date.now().toString(36)+Math.random().toString(36).slice(2))=>({
+  set:async d=>{await tx('readwrite',o=>o.put({...d,id}));await load();},
+  delete:async()=>{await tx('readwrite',o=>o.delete(id));await load();}
+})};
+
+// Barkod ve kitap arama
+let camera=null,starting=null,busy=false;
+async function stopCamera(){
+  await starting;
+  if(camera){const c=camera;camera=null;try{await c.stop();c.clear();}catch{}}
+}
+async function json(url){
+  const r=await fetch(url,{signal:AbortSignal.timeout(8000)});
+  if(!r.ok)throw new Error(r.status);
+  return r.json();
+}
+async function lookup(isbn){
+  let failed=0;
+  try{
+    const v=(await json('https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn)).items?.[0]?.volumeInfo;
+    if(v)return{title:v.title,author:(v.authors||[]).join(', '),cover:(v.imageLinks?.thumbnail||'').replace('http:','https:')};
+  }catch{failed++;}
+  try{
+    const v=(await json('https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:'+isbn))['ISBN:'+isbn];
+    if(v)return{title:v.title,author:(v.authors||[]).map(a=>a.name).join(', '),cover:v.cover?.medium||''};
+  }catch{failed++;}
+  return{title:'',author:'',cover:'',offline:failed===2};
+}
+async function found(code){
+  const isbn=code.replace(/[^0-9Xx]/g,'');
+  if(busy)return;
+  if(!/^(97[89]\d{10}|\d{9}[\dXx])$/.test(isbn)){$('#scanmsg').textContent='Bu bir kitap barkodu (ISBN) değil.';return;}
+  busy=true;$('#scanmsg').textContent='Aranıyor: '+isbn;
+  await stopCamera();
+  const r=await lookup(isbn);busy=false;
+  if(!$('#scanner').open)return;
+  $('#scanner').close();open(null);
+  form.elements.title.value=r.title||'';form.elements.author.value=r.author||'';setCover(r.cover);
+  if(!r.title)$('#err').textContent=r.offline?'Arama servislerine ulaşılamadı. İnterneti kontrol et ya da elle yaz.':'Bu kitap veritabanında yok, bilgileri elle yaz.';
+  else if(books.some(b=>b.title===r.title))$('#err').textContent='Dikkat: bu adda bir kitap rafında zaten var.';
+}
+$('#scan').onclick=()=>{
+  $('#scanmsg').textContent='Arka kapaktaki barkodu kameraya göster.';$('#isbn').value='';
+  $('#scanner').showModal();
+  starting=(async()=>{
+    try{
+      const c=new Html5Qrcode('reader',{formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13]});
+      await c.start({facingMode:'environment'},{fps:10,qrbox:{width:250,height:120}},found);
+      camera=c;
+    }catch{$('#scanmsg').textContent='Kamera açılamadı. Kamera iznini ver ya da ISBN\'i elle yaz.';}
+  })();
+};
+$('#find').onclick=()=>found($('#isbn').value);
+$('#scanclose').onclick=()=>$('#scanner').close();
+$('#scanner').onclose=stopCamera;
+
+// Yedek
+$('#backup').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(books)],{type:'application/json'}));
+  a.download='kitapligim-yedek.json';a.click();
+};
+$('#restore').onchange=async e=>{
+  try{
+    const list=JSON.parse(await e.target.files[0].text());
+    await tx('readwrite',o=>{let r;for(const b of list)r=o.put(b);return r||o.count();});
+    await load();
+  }catch{$('#status').textContent='Yedek dosyası okunamadı.';}
+  e.target.value='';
+};
+
+navigator.storage?.persist?.();
+load().then(()=>$('#add').disabled=$('#scan').disabled=false)
+  .catch(()=>$('#status').textContent='Kayıt alanı açılamadı. Gizli sekmede olmadığından emin ol.');
+</script>
+</body>
+</html>

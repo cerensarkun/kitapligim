@@ -50,12 +50,17 @@ label>*{display:block;width:100%;margin-top:3px}
 <select id="filter" aria-label="Durum filtresi"><option value="">Tümü</option><option>Okudum</option><option>Okuyorum</option><option>Okuyacağım</option></select>
 <button class="primary" id="add" disabled>+ Kitap ekle</button>
 <button class="primary" id="scan" disabled>📷 Barkod okut</button>
+<button type="button" id="keybtn">🔑 API anahtarı</button>
 <button id="backup">Yedek al</button>
 <label>Yedekten yükle<input type="file" id="restore" accept=".json"></label>
 </div>
 <div id="status" role="status">Yükleniyor…</div>
 <div id="case"></div>
 </main>
+<dialog id="keydlg">
+<label>Google Books API anahtarı (sadece bu telefonda saklanır)<input id="key" autocomplete="off"></label>
+<div class="actions"><button type="button" class="primary" id="keysave">Kaydet</button></div>
+</dialog>
 <dialog id="scanner">
 <div id="reader"></div>
 <p id="scanmsg" role="status"></p>
@@ -186,16 +191,17 @@ async function json(url){
   return r.json();
 }
 async function lookup(isbn){
-  let failed=0;
+  let failed=0,google='';
+  const key=localStorage.getItem('gbkey');
   try{
-    const v=(await json('https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn)).items?.[0]?.volumeInfo;
+    const v=(await json('https://www.googleapis.com/books/v1/volumes?q=isbn:'+isbn+(key?'&key='+encodeURIComponent(key):''))).items?.[0]?.volumeInfo;
     if(v)return{title:v.title,author:(v.authors||[]).join(', '),cover:(v.imageLinks?.thumbnail||'').replace('http:','https:')};
-  }catch{failed++;}
+  }catch(e){failed++;google=e.message;}
   try{
     const v=(await json('https://openlibrary.org/api/books?format=json&jscmd=data&bibkeys=ISBN:'+isbn))['ISBN:'+isbn];
     if(v)return{title:v.title,author:(v.authors||[]).map(a=>a.name).join(', '),cover:v.cover?.medium||''};
   }catch{failed++;}
-  return{title:'',author:'',cover:'',offline:failed===2};
+  return{title:'',author:'',cover:'',google};
 }
 async function found(code){
   const isbn=code.replace(/[^0-9Xx]/g,'');
@@ -207,7 +213,7 @@ async function found(code){
   if(!$('#scanner').open)return;
   $('#scanner').close();open(null);
   form.elements.title.value=r.title||'';form.elements.author.value=r.author||'';setCover(r.cover);
-  if(!r.title)$('#err').textContent=r.offline?'Arama servislerine ulaşılamadı. İnterneti kontrol et ya da elle yaz.':'Bu kitap veritabanında yok, bilgileri elle yaz.';
+  if(!r.title)$('#err').textContent=r.google?'Google Books hata verdi ('+r.google+'). API anahtarını kontrol et ya da elle yaz.':'Bu kitap veritabanında yok, bilgileri elle yaz.';
   else if(books.some(b=>b.title===r.title))$('#err').textContent='Dikkat: bu adda bir kitap rafında zaten var.';
 }
 $('#scan').onclick=()=>{
@@ -224,6 +230,9 @@ $('#scan').onclick=()=>{
 $('#find').onclick=()=>found($('#isbn').value);
 $('#scanclose').onclick=()=>$('#scanner').close();
 $('#scanner').onclose=stopCamera;
+
+$('#keybtn').onclick=()=>{$('#key').value=localStorage.getItem('gbkey')||'';$('#keydlg').showModal();};
+$('#keysave').onclick=()=>{localStorage.setItem('gbkey',$('#key').value.trim());$('#keydlg').close();};
 
 // Yedek
 $('#backup').onclick=()=>{
